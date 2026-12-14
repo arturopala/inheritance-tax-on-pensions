@@ -312,7 +312,8 @@ trait TestValues extends Generators {
       "totalInterestPayable" -> 10
     ),
     "areBeneficiariesKnown" -> false,
-    "ihtPaymentReference" -> testIhtPaymentReference
+    "ihtPaymentReference" -> testIhtPaymentReference,
+    "submissionDate" -> "2026-07-14T16:42:20Z"
   )
 
   val testOverviewResponse: JsArray = Json.arr(
