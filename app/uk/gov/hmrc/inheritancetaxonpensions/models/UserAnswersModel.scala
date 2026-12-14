@@ -32,7 +32,8 @@ case class UserAnswersModel(
   ihtTaxInformation: Option[IhTaxInformationAnswers],
   areBeneficiariesKnown: Option[Boolean],
   ihtPaymentReference: Option[String],
-  ihtVersion: Option[String]
+  ihtVersion: Option[String],
+  submissionDate: Option[String]
 )
 
 object UserAnswersModel {

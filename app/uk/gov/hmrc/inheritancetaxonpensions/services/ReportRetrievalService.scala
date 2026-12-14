@@ -252,7 +252,8 @@ class ReportRetrievalService @Inject() (
           prType = Some(response.personalRep.typeOfPr.name),
           prDetails = Some(buildPrDetails(response)),
           ihtPaymentReference = Some(response.reportDetails.ihtPaymentReference),
-          ihtVersion = Some(response.reportDetails.ihtVersion)
+          ihtVersion = Some(response.reportDetails.ihtVersion),
+          submissionDate = Some(response.reportDetails.submissionDate)
         )
       )
       .as[JsObject] ++ buildBeneficiaries(response)
