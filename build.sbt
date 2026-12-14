@@ -18,6 +18,9 @@ lazy val microservice = Project("inheritance-tax-on-pensions", file("."))
   .disablePlugins(JUnitXmlReportPlugin) //Required to prevent https://github.com/scalatest/scalatest/issues/1427
   .settings(
     libraryDependencies ++= AppDependencies.compile ++ AppDependencies.test,
+    excludeDependencies ++= Seq(
+      ExclusionRule(organization = "io.jsonwebtoken", name = "jjwt-impl")
+    ),
     scalafmtOnCompile := true,
     scalafixOnCompile := true,
     // https://www.scala-lang.org/2021/01/12/configuring-and-suppressing-warnings.html
@@ -42,6 +45,9 @@ lazy val it = project
   .settings(libraryDependencies ++= AppDependencies.it)
   .settings(
     libraryDependencies ++= AppDependencies.test,
+    excludeDependencies ++= Seq(
+      ExclusionRule(organization = "io.jsonwebtoken", name = "jjwt-impl")
+    ),
     Test / fork := true,
     Test / scalafmtOnCompile := true,
     Test / unmanagedResourceDirectories += baseDirectory.value / "it" / "test" / "resources"
