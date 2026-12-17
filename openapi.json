@@ -1,0 +1,1029 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Inheritance Tax on Pensions (IHTP) \u2013 backend API",
+    "description": "Backend for the Inheritance Tax on Pensions journey of the Manage your pension schemes service. Lets a Pension Scheme Administrator (PSA) or Pension Scheme Practitioner (PSP) keep draft IHT payment-notice reports, submit them to ETMP via HIP, list submitted and in-progress reports, and retrieve a submitted report for viewing or amendment. Derived from conf/prod.routes, conf/app.routes, the controllers, auth traits, services and connectors.",
+    "version": "0.x"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:10710",
+      "description": "Local (sbt run / service manager)"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Submission list",
+      "description": "Dashboard of submitted (ETMP) and in-progress (draft) reports for a scheme."
+    },
+    {
+      "name": "Report retrieval",
+      "description": "Retrieve a submitted report from ETMP and turn it into journey answers."
+    },
+    {
+      "name": "User answers",
+      "description": "Draft journey state (cached answers) keyed by `<srn>-<uuid>`."
+    },
+    {
+      "name": "Report submission",
+      "description": "Build, validate and submit an IHT payment notice to ETMP."
+    },
+    {
+      "name": "Platform",
+      "description": "Bootstrap health routes."
+    }
+  ],
+  "paths": {
+    "/inheritance-tax-on-pensions/{pstr}/submission-list": {
+      "get": {
+        "tags": [
+          "Submission list"
+        ],
+        "summary": "List submitted and in-progress reports for a scheme",
+        "operationId": "getSubmissionList",
+        "parameters": [
+          {
+            "name": "pstr",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Pension Scheme Tax Reference; not format-checked and not tied to `srn`."
+          },
+          {
+            "name": "dateFrom",
+            "in": "query",
+            "required": true,
+            "description": "Checked for presence by the controller (400 if absent, after auth); forwarded to ETMP unvalidated.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dateTo",
+            "in": "query",
+            "required": true,
+            "description": "As dateFrom.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ihtPaymentReference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded to ETMP and also used to filter the merged list."
+          },
+          {
+            "name": "ihtReference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded to ETMP as `ihtReference` and also used to filter the merged list."
+          },
+          {
+            "name": "nino",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded to ETMP and used to filter the merged list."
+          },
+          {
+            "name": "userName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "schemeName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "srn",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Scheme Reference Number, `^S[0-9]{10}$`. Drives the PSA/PSP-to-scheme association check."
+          },
+          {
+            "name": "requestRole",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`PSA` or `PSP` (case-insensitive). Selects which enrolment and association check is used."
+          }
+        ],
+        "x-downstream": {
+          "service": "HIP/ETMP (ihtp-report)",
+          "method": "GET",
+          "path": "/etmp/RESTAdapter/pods/reports/ihtp-payment-notice-overview?pstr&dateFrom&dateTo[&ihtPaymentReference][&ihtReference][&nino]"
+        },
+        "description": "Proxied to **HIP/ETMP (ihtp-report)** as `GET /etmp/RESTAdapter/pods/reports/ihtp-payment-notice-overview?pstr&dateFrom&dateTo[&ihtPaymentReference][&ihtReference][&nino]`.\n\nAuth: PSA/PSP enrolment + association with `srn` (cached 15 min).\n\nETMP results are reduced to the highest version per payment reference, merged with drafts stored under `srn`, and drafts superseded by a later submission (or an `Allocated` one) are dropped. ETMP 422 with code `087` (no records) becomes 200 with an empty list.",
+        "responses": {
+          "200": {
+            "description": "Merged overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Header/query/auth-input problem (see BadRequest), or ETMP returned 400 (`{\"message\":\"Bad request made\"}`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PlatformError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Auth failure (see Unauthorised) or ETMP returned 401 (`{\"message\":\"Unauthorized\"}`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PlatformError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ETMP returned 404 (`{\"message\":\"Entity not found\"}`), or association check 404.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PlatformError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ETMP returned 422 with a code other than 087.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "ETMP returned an unexpected status, or 5xx after retries (`{\"message\":\"Unexpected Response\"}`); unparseable ETMP JSON, non-numeric `ihtVersion`, or a draft without `inheritanceTaxReference` (bootstrap error body).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PlatformError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/AssociationUpstream"
+          }
+        }
+      }
+    },
+    "/inheritance-tax-on-pensions/ihtp": {
+      "get": {
+        "tags": [
+          "Report retrieval"
+        ],
+        "summary": "Retrieve a submitted report and return it as user answers",
+        "operationId": "getReport",
+        "parameters": [
+          {
+            "name": "pstr",
+            "in": "query",
+            "required": true,
+            "description": "Checked for presence by the controller (400 if absent, after auth). Not tied to `srn`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fbNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Form bundle number. When present, an existing draft with the same payment reference is overwritten; a new draft is always persisted."
+          },
+          {
+            "name": "ihtPaymentReference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "schemeName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "srn",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Scheme Reference Number, `^S[0-9]{10}$`. Drives the PSA/PSP-to-scheme association check."
+          },
+          {
+            "name": "requestRole",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`PSA` or `PSP` (case-insensitive). Selects which enrolment and association check is used."
+          }
+        ],
+        "x-downstream": {
+          "service": "HIP/ETMP (ihtp-report)",
+          "method": "GET",
+          "path": "/etmp/RESTAdapter/pods/reports/ihtp-payment-notice?pstr[&fbNumber][&ihtPaymentReference][&versionNumber]"
+        },
+        "description": "Proxied to **HIP/ETMP (ihtp-report)** as `GET /etmp/RESTAdapter/pods/reports/ihtp-payment-notice?pstr[&fbNumber][&ihtPaymentReference][&versionNumber]`.\n\nAuth: PSA/PSP enrolment + association with `srn` (cached 15 min).\n\nOn success returns the user answers JSON with response headers `uuid` (draft uuid) and `correlationid`. Error statuses from ETMP are passed through with their body (except 401/403/404/415, returned without body) and the `correlationid` header.",
+        "responses": {
+          "200": {
+            "description": "User answers built from the ETMP report.",
+            "headers": {
+              "uuid": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "correlationid": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAnswers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Header/query/auth-input problem, or ETMP 400 passed through (ETMP body)."
+          },
+          "401": {
+            "description": "Auth failure (bootstrap body) or ETMP 401 passed through (no body)."
+          },
+          "403": {
+            "description": "ETMP 403 passed through (no body)."
+          },
+          "404": {
+            "description": "ETMP 404 passed through (no body), or association check 404."
+          },
+          "415": {
+            "description": "ETMP 415 passed through (no body). Reachable only if ETMP rejects the request content type."
+          },
+          "422": {
+            "description": "ETMP 422 passed through with its body (e.g. no records)."
+          },
+          "500": {
+            "description": "ETMP 500 (after retries) passed through, any undocumented ETMP status or unparseable 200 body mapped to a HIP-style `Unexpected response` body; or an unhandled exception (bootstrap body)."
+          },
+          "503": {
+            "description": "ETMP 503 (after retries) passed through."
+          },
+          "default": {
+            "$ref": "#/components/responses/AssociationUpstream"
+          }
+        }
+      }
+    },
+    "/inheritance-tax-on-pensions/user-answers": {
+      "put": {
+        "tags": [
+          "User answers"
+        ],
+        "summary": "Create or replace draft user answers",
+        "operationId": "setUserAnswers",
+        "parameters": [
+          {
+            "name": "userName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "schemeName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "srn",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Scheme Reference Number, `^S[0-9]{10}$`. Drives the PSA/PSP-to-scheme association check."
+          },
+          {
+            "name": "requestRole",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`PSA` or `PSP` (case-insensitive). Selects which enrolment and association check is used."
+          }
+        ],
+        "description": "Auth: PSA/PSP enrolment + association with `srn` (cached 15 min).\n\nIf `_id` is not `<srn>-<uuid>` for the `srn` header, or `srn` differs from the header, a new key `<srn>-<random uuid>` is generated and the document is saved under it. Callers must use the returned `_id`.",
+        "requestBody": {
+          "required": true,
+          "description": "UserAnswers document. Parsed before the auth check.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserAnswers"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved document (possibly with a new `_id`/`uuid`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAnswers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body is not JSON (`Request does not contain Json body`), or header/auth-input problem."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorised"
+          },
+          "500": {
+            "description": "Body JSON does not match UserAnswers (JsResultException) or a Mongo error (bootstrap body). The `Failed to save the user answers` branch is unreachable in practice: `UserAnswersRepository.set` always yields true."
+          },
+          "default": {
+            "$ref": "#/components/responses/AssociationUpstream"
+          }
+        }
+      }
+    },
+    "/inheritance-tax-on-pensions/user-answers/{id}": {
+      "get": {
+        "tags": [
+          "User answers"
+        ],
+        "summary": "Fetch draft user answers",
+        "operationId": "fetchUserAnswers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cache key `<srn>-<uuid>`; must be valid and its SRN must equal the `srn` header."
+          },
+          {
+            "name": "userName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "schemeName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "srn",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Scheme Reference Number, `^S[0-9]{10}$`. Drives the PSA/PSP-to-scheme association check."
+          },
+          {
+            "name": "requestRole",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`PSA` or `PSP` (case-insensitive). Selects which enrolment and association check is used."
+          }
+        ],
+        "description": "Auth: Key/SRN check first (404 before auth), then PSA/PSP enrolment + association with `srn`.\n\nReading refreshes the document's TTL.",
+        "responses": {
+          "200": {
+            "description": "Stored document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAnswers"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorised"
+          },
+          "404": {
+            "description": "Invalid key, key SRN differs from `srn` header, or no document (empty body)."
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "default": {
+            "$ref": "#/components/responses/AssociationUpstream"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "User answers"
+        ],
+        "summary": "Delete draft user answers",
+        "operationId": "deleteUserAnswers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cache key `<srn>-<uuid>`; must be valid and its SRN must equal the `srn` header."
+          },
+          {
+            "name": "userName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "schemeName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "srn",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Scheme Reference Number, `^S[0-9]{10}$`. Drives the PSA/PSP-to-scheme association check."
+          },
+          {
+            "name": "requestRole",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`PSA` or `PSP` (case-insensitive). Selects which enrolment and association check is used."
+          }
+        ],
+        "description": "Auth: Key/SRN check first (404 before auth), then PSA/PSP enrolment + association with `srn`.",
+        "responses": {
+          "204": {
+            "description": "Deleted (also returned when nothing matched)."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorised"
+          },
+          "404": {
+            "description": "Invalid key or key SRN differs from `srn` header (empty body)."
+          },
+          "500": {
+            "description": "Mongo error (bootstrap body). `Failed to delete the user answers` (text) only if the delete is not acknowledged, which is theoretical with the default write concern."
+          },
+          "default": {
+            "$ref": "#/components/responses/AssociationUpstream"
+          }
+        }
+      }
+    },
+    "/inheritance-tax-on-pensions/{pstr}/submit-report/{userAnswersId}": {
+      "post": {
+        "tags": [
+          "Report submission"
+        ],
+        "summary": "Submit a draft as an IHT payment notice to ETMP",
+        "operationId": "submitReport",
+        "parameters": [
+          {
+            "name": "pstr",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Placed in the payload `reportDetails.pstr`; format enforced only by the outbound JSON Schema. Not tied to `srn`."
+          },
+          {
+            "name": "userAnswersId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Draft key; looked up as-is, NOT checked against the `srn` header."
+          },
+          {
+            "name": "userName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "schemeName",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required by presence check; value not used."
+          },
+          {
+            "name": "srn",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Scheme Reference Number, `^S[0-9]{10}$`. Drives the PSA/PSP-to-scheme association check."
+          },
+          {
+            "name": "requestRole",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`PSA` or `PSP` (case-insensitive). Selects which enrolment and association check is used."
+          }
+        ],
+        "x-downstream": {
+          "service": "HIP/ETMP (ihtp-report)",
+          "method": "POST",
+          "path": "/etmp/RESTAdapter/pods/reports/ihtp-payment-notice"
+        },
+        "description": "Proxied to **HIP/ETMP (ihtp-report)** as `POST /etmp/RESTAdapter/pods/reports/ihtp-payment-notice`.\n\nAuth: PSA/PSP enrolment + association with `srn` (cached 15 min).\n\nRequest body is ignored. Sets a 5-minute submission lock on the draft, builds the payload, for amendments (ihtVersion > 1) fetches the previous version to set change flags, validates against epid1767 v1.2.0, posts to ETMP, sends a `SuccessfulSubmission` audit event and deletes the draft. The lock is removed on handled failures.",
+        "responses": {
+          "200": {
+            "description": "ETMP acknowledgement.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Header/auth-input problem; outbound payload fails JSON Schema (`Invalid payload - validationErrors: ...`); or ETMP 400 (`Bad request made`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Auth failure or ETMP 401 (`Unauthorized`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Draft not found, ETMP 404, or association check 404 (`Entity not found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Draft locked by a submission in the last 5 minutes, ETMP 422 with code 004 (duplicate), or other ETMP 422.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "ETMP 5xx after retries or unparseable 201 body (`Unexpected Response`); previous-version fetch failed; missing mandatory draft fields; unrecognised `prType`; or any ETMP status not explicitly mapped (MatchError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformError"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/AssociationUpstream"
+          }
+        }
+      }
+    },
+    "/ping/ping": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Health check (bootstrap health.Routes)",
+        "operationId": "ping",
+        "responses": {
+          "200": {
+            "description": "Service is up."
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "MDTP auth bearer token (Authorization header) forwarded by the frontend; checked with auth for HMRC-PODS-ORG or HMRC-PODSPP-ORG enrolment."
+      }
+    },
+    "schemas": {
+      "PlatformError": {
+        "type": "object",
+        "description": "Bootstrap / service error body.",
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "message"
+        ]
+      },
+      "MessageError": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "MongoInstant": {
+        "type": "object",
+        "description": "MongoDB extended-JSON instant: epoch milliseconds as a string.",
+        "properties": {
+          "$date": {
+            "type": "object",
+            "properties": {
+              "$numberLong": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$"
+              }
+            },
+            "required": [
+              "$numberLong"
+            ]
+          }
+        },
+        "required": [
+          "$date"
+        ]
+      },
+      "UserAnswers": {
+        "type": "object",
+        "description": "Draft journey state. `data` is free-form JSON owned by the frontend; the submission step expects the field paths documented in validation.md.",
+        "properties": {
+          "_id": {
+            "type": "string",
+            "description": "Cache key `<srn>-<uuid>`; replaced by a generated key if invalid or not matching the `srn` header."
+          },
+          "srn": {
+            "type": "string"
+          },
+          "uuid": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "lastSet": {
+            "$ref": "#/components/schemas/MongoInstant"
+          },
+          "lastUpdated": {
+            "$ref": "#/components/schemas/MongoInstant"
+          }
+        },
+        "required": [
+          "_id",
+          "srn",
+          "uuid",
+          "data",
+          "lastUpdated"
+        ]
+      },
+      "OverviewReport": {
+        "type": "object",
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "description": "Draft uuid (in-progress items only)."
+          },
+          "fbNumber": {
+            "type": "string"
+          },
+          "submissionDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dateNoticeReceived": {
+            "type": "string",
+            "format": "date"
+          },
+          "paymentDueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "dateNoticeReceived (or today) + 35 days."
+          },
+          "ihtVersion": {
+            "type": "string"
+          },
+          "inheritanceTaxReference": {
+            "type": "string",
+            "description": "First 11 characters of ihtPaymentReference for submitted items; draft value for in-progress items."
+          },
+          "ihtPaymentReference": {
+            "type": "string"
+          },
+          "firstForename": {
+            "type": "string"
+          },
+          "surname": {
+            "type": "string"
+          },
+          "nino": {
+            "type": "string"
+          },
+          "ihtStatus": {
+            "type": "string",
+            "description": "`Submitted`, `Allocated` (from ETMP) or `In progress` (draft)."
+          },
+          "allocatedDate": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "ihtVersion",
+          "inheritanceTaxReference",
+          "ihtStatus"
+        ]
+      },
+      "OverviewResponse": {
+        "type": "object",
+        "properties": {
+          "ihtNoticeOverviewResponse": {
+            "type": "object",
+            "properties": {
+              "ihtNoticeDetails": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OverviewReport"
+                }
+              }
+            },
+            "required": [
+              "ihtNoticeDetails"
+            ]
+          }
+        },
+        "required": [
+          "ihtNoticeOverviewResponse"
+        ]
+      },
+      "SubmissionResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "object",
+            "properties": {
+              "ihtResponse": {
+                "type": "object",
+                "properties": {
+                  "formBundleNo": {
+                    "type": "string"
+                  },
+                  "ihtPaymentReference": {
+                    "type": "string"
+                  },
+                  "processingDate": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "formBundleNo",
+                  "ihtPaymentReference",
+                  "processingDate"
+                ]
+              }
+            },
+            "required": [
+              "ihtResponse"
+            ]
+          }
+        },
+        "required": [
+          "success"
+        ]
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Missing required header or query parameter, invalid `srn`, invalid `requestRole`, or no PSA/PSP id in the enrolment.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PlatformError"
+            }
+          },
+          "text/plain": {
+            "schema": {
+              "type": "string",
+              "description": "`Invalid scheme reference number` (bad srn format)."
+            }
+          }
+        }
+      },
+      "Unauthorised": {
+        "description": "No/invalid bearer token, missing PSA/PSP enrolment, no externalId, or the PSA/PSP is not associated with the scheme.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PlatformError"
+            }
+          }
+        }
+      },
+      "AssociationUpstream": {
+        "description": "Error status from the pensions-scheme association check passed through (404 or other 4xx/5xx), via the bootstrap error handler.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PlatformError"
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Unhandled exception (e.g. unparseable upstream JSON, missing mandatory data, Mongo failure).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PlatformError"
+            }
+          }
+        }
+      }
+    }
+  }
+}
